@@ -91,9 +91,16 @@ aside { display: grid; gap: 20px; }
 .ln .sy { width: 1em; flex: none; font-style: normal; }
 .ln .cs { flex: 1; overflow-wrap: anywhere; }
 .ln .prob { text-decoration: underline dotted; text-underline-offset: 3px; }
+.ln .gone { color: var(--soft); text-decoration: line-through; }
+.seat .pts { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 14px; color: var(--soft); margin-bottom: 2px; }
+.seat .pts b { color: var(--ink); }
 .ln .n { font-weight: 600; white-space: nowrap; }
 .ln .n.ex { color: var(--ink); }
 .ln .n.void { color: var(--soft); font-weight: 500; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 8px 4px 0; font-size: 14px; color: var(--soft); }
+.legend s { color: var(--soft); }
+.legend .dot { text-decoration: underline dotted; text-underline-offset: 3px; }
 
 /* Az aktuális ütés középen */
 .mid {
@@ -168,6 +175,17 @@ aside { display: grid; gap: 20px; }
 .srow .info { font-size: 15px; color: var(--soft); }
 .srow .info b { color: var(--ink); }
 .srow .info .warn { color: var(--red); }
+.hrow { padding: 8px 0 10px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.hh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.hh .info { font-size: 15px; color: var(--soft); }
+.hh .info b { color: var(--ink); }
+.presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 3px; }
+.presets button { min-height: 40px; padding: 0 4px; border-radius: 8px; background: var(--face); font-weight: 600; }
+.presets button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.steps { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.st { display: inline-flex; align-items: center; gap: 6px; color: var(--soft); font-size: 15px; }
+.st b { min-width: 1.6em; text-align: center; color: var(--ink); font-size: 18px; }
+.st button { min-width: 44px; padding: 0; font-size: 20px; background: var(--face); }
 .quick { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
 #dist .bad { margin: 10px 0 0; color: var(--red); font-size: 15px; }
 

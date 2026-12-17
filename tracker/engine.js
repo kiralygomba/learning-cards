@@ -15,6 +15,7 @@
  *   held   – „nála van”: lapok, amelyeket valakinél tudunk vagy feltételezünk
  *            (a saját ülésemnél ez a saját kezem, tehát biztos)
  *   est    – valószínű eloszlás ülésenként és színenként: [min, max] vagy null
+ *   hcp    – valószínű pontsáv (HCP) ülésenként: [min, max] vagy null
  */
 (function (root, factory) {
   const api = factory();
@@ -28,6 +29,8 @@
   const RANKS = 'AKQJT98765432'.split('');
   const SYM = { S: '♠', H: '♥', D: '♦', C: '♣', N: 'NT' };
   const ALL_CARDS = SUITS.flatMap(s => RANKS.map(r => s + r));
+  const HCP = { A: 4, K: 3, Q: 2, J: 1 };
+  const MAX_HCP = 37;
 
   const seatIdx = s => SEATS.indexOf(s);
   const rot = (s, k) => SEATS[(seatIdx(s) + k + 400) % 4];
@@ -38,6 +41,8 @@
   const rankVal = r => 14 - RANKS.indexOf(r);
   const rankLabel = r => (r === 'T' ? '10' : r);
   const cardName = c => SYM[c[0]] + rankLabel(c[1]);
+  const hcpOf = c => HCP[c[1]] || 0;
+  const sum = a => a.reduce((x, y) => x + y, 0);
   const isCard = c => typeof c === 'string' && ALL_CARDS.includes(c);
 
   const emptyEst = () => ({ S: null, H: null, D: null, C: null });
@@ -47,13 +52,14 @@
       v: 1, me, sel: lho(me), trump: null, plays: [],
       held: { N: [], E: [], S: [], W: [] },
       est: { N: emptyEst(), E: emptyEst(), S: emptyEst(), W: emptyEst() },
+      hcp: { N: null, E: null, S: null, W: null },
     };
   }
 
-  function validRange(r) {
+  function validRange(r, max = 13) {
     if (!Array.isArray(r) || r.length !== 2) return null;
     const lo = parseInt(r[0], 10), hi = parseInt(r[1], 10);
-    if (isNaN(lo) || isNaN(hi) || lo < 0 || hi > 13 || lo > hi) return null;
+    if (isNaN(lo) || isNaN(hi) || lo < 0 || hi > max || lo > hi) return null;
     return [lo, hi];
   }
 
@@ -73,6 +79,7 @@
       out.held[s] = h.filter(c => isCard(c) && !owned.has(c) && owned.add(c));
       const e = (b.est && b.est[s]) || {};
       SUITS.forEach(x => { out.est[s][x] = validRange(e[x]); });
+      out.hcp[s] = validRange(b.hcp && b.hcp[s], MAX_HCP);
     });
     return out;
   }
@@ -132,6 +139,23 @@
         const nhi = Math.min(hi[p][s], 13 - rowLo, 13 - colLo);
         if (nlo > nhi) return { ok: false, lo, hi };
         if (nlo !== lo[p][s] || nhi !== hi[p][s]) { lo[p][s] = nlo; hi[p][s] = nhi; changed = true; }
+      }
+      if (!changed) break;
+    }
+    return { ok: true, lo, hi };
+  }
+
+  /* Egydimenziós változat: a négy kéz pontjainak összege adott (40). */
+  function propagateSum(lo0, hi0, total) {
+    const lo = lo0.slice(), hi = hi0.slice();
+    for (let guard = 0; guard < 20; guard++) {
+      let changed = false;
+      for (let p = 0; p < 4; p++) {
+        let oHi = 0, oLo = 0;
+        for (let q = 0; q < 4; q++) if (q !== p) { oHi += hi[q]; oLo += lo[q]; }
+        const nlo = Math.max(lo[p], total - oHi), nhi = Math.min(hi[p], total - oLo);
+        if (nlo > nhi) return { ok: false, lo, hi };
+        if (nlo !== lo[p] || nhi !== hi[p]) { lo[p] = nlo; hi[p] = nhi; changed = true; }
       }
       if (!changed) break;
     }
@@ -201,43 +225,84 @@
     const together = est.ok;
     if (!est.ok) est = F;
 
-    // Hol lehet egy még ismeretlen helyű lap?
+    // Pontok (HCP): a négy kéz összesen 40 pontos
     const unseen = ALL_CARDS.filter(c => !played.has(c) && !heldBy.has(c));
-    const room = (L, i, j) => L.hi[i][j] - playedLen[i][j] - (SEATS[i] === me ? cnt([...myKnown].filter(c => !played.has(c)), SUITS[j]) : holdLen[i][j]);
+    const room = (i, j) => est.hi[i][j] - playedLen[i][j] - holdLen[i][j];
+    const canHold = (i, c) => !(SEATS[i] === me && myComplete) && room(i, SUITS.indexOf(suitOf(c))) > 0;
+    const hSum = arr => sum(arr.map(hcpOf));
+    const hPlayed = SEATS.map(p => hSum(playedBy[p]));
+    const hHeld = SEATS.map(p => hSum(holding[p]));
+    const hLo = SEATS.map((p, i) => hPlayed[i] + hHeld[i]);
+    const hPool = SEATS.map((p, i) => hLo[i] + hSum(unseen.filter(c => canHold(i, c))));
+    let hBase = propagateSum(hLo, SEATS.map((p, i) => (p === me && myComplete ? hLo[i] : hPool[i])), 40);
+    if (!hBase.ok) hBase = { lo: hLo, hi: hPool };
+    const applyH = seats => {
+      const lo = hBase.lo.slice(), hi = hBase.hi.slice();
+      for (const i of seats) {
+        const r = board.hcp[SEATS[i]];
+        lo[i] = Math.max(lo[i], r[0]); hi[i] = Math.min(hi[i], r[1]);
+        if (lo[i] > hi[i]) return { ok: false };
+      }
+      return propagateSum(lo, hi, 40);
+    };
+    const withH = [0, 1, 2, 3].filter(i => SEATS[i] !== me && board.hcp[SEATS[i]]);
+    const hConflicts = withH.filter(i => !applyH([i]).ok).map(i => SEATS[i]);
+    let H = applyH(withH.filter(i => !hConflicts.includes(SEATS[i])));
+    const hTogether = H.ok;
+    if (!H.ok) H = hBase;
+
+    // Hol lehet egy még ismeretlen helyű lap? Színhossz és pontok alapján.
     const loc = new Map();
     for (const c of unseen) {
-      const j = SUITS.indexOf(suitOf(c));
-      const can = SEATS.filter((p, i) => !(p === me && myComplete) && room(est, i, j) > 0);
+      const v = hcpOf(c);
+      let can = SEATS.filter((p, i) => canHold(i, c) && v <= H.hi[i] - hLo[i]);
+      // ha valakinek ez a figura nélkül nem jönne ki a minimális pontja, nála kell lennie
+      const must = can.filter(p => { const i = seatIdx(p); return v > 0 && hPool[i] - v < H.lo[i]; });
+      if (must.length === 1) can = must;
       loc.set(c, can.length === 1 ? can[0] : null);
     }
 
-    // Ülésenként, színenként: mennyi maradhatott még a kezében
+    // Ülésenként: ismert lapok, színenként mennyi maradhatott, pontok
     const seat = {};
     SEATS.forEach((p, i) => {
       const left = 13 - playedBy[p].length;
+      const mine = new Set([...playedBy[p], ...board.held[p]]);
       seat[p] = {
         left,
-        conflict: conflicts.includes(p),
+        conflict: conflicts.includes(p) || hConflicts.includes(p),
+        lenConflict: conflicts.includes(p),
         suits: SUITS.map((s, j) => ({
           suit: s,
           est: board.est[p][s],
           played: playedLen[i][j],
           void: showOut[p][s],
           holding: holding[p].filter(c => suitOf(c) === s),
+          cards: [...mine].filter(c => suitOf(c) === s)
+            .sort((a, b) => rankVal(b[1]) - rankVal(a[1]))
+            .map(c => ({ c, played: played.has(c), sure: p === me })),
           rem: [Math.max(0, est.lo[i][j] - playedLen[i][j]), Math.max(0, est.hi[i][j] - playedLen[i][j])],
           orig: [est.lo[i][j], est.hi[i][j]],
         })),
+        hcp: {
+          est: board.hcp[p],
+          played: hPlayed[i],
+          held: hHeld[i],
+          range: [H.lo[i], H.hi[i]],
+          rem: [Math.max(0, H.lo[i] - hPlayed[i]), Math.max(0, H.hi[i] - hPlayed[i])],
+          conflict: hConflicts.includes(p),
+        },
       };
     });
 
     const errors = [];
     if (!factsOk) errors.push('A kihívott lapok ellentmondanak egymásnak (pl. valaki színt adott, miután korábban nem követett). Nézd át, és vonj vissza, ha elírás.');
-    if (factsOk && !together && conflicts.length === 0) errors.push('A becsült eloszlások együtt nem jönnek ki 13 lapra színenként – a táblázat most csak a biztos adatokat mutatja.');
+    if (factsOk && !together && conflicts.length === 0) errors.push('A becsült eloszlások együtt nem jönnek ki 13 lapra színenként, ezért most csak a biztos adatok számítanak.');
+    if (!hTogether && hConflicts.length === 0) errors.push('A becsült pontok együtt nem jönnek ki 40-re, ezért a pontbecslések most nem számítanak.');
 
     const last = tricks[tricks.length - 1];
     return {
       tricks, current: last && !last.complete ? last : last || null,
-      played, playedBy, showOut, heldBy, holding, myComplete, unseen, loc, seat, conflicts, errors,
+      played, playedBy, showOut, heldBy, holding, myComplete, unseen, loc, seat, conflicts, hConflicts, errors,
       done: board.plays.length >= 52,
     };
   }
@@ -293,9 +358,9 @@
   }
 
   return {
-    SEATS, SUITS, RANKS, SYM, ALL_CARDS,
-    rot, partner, lho, rho, suitOf, rankVal, rankLabel, cardName,
-    newBoard, normalize, trickWinner, tricksOf, nextSeat, propagate, analyze,
+    SEATS, SUITS, RANKS, SYM, ALL_CARDS, MAX_HCP,
+    rot, hcpOf, partner, lho, rho, suitOf, rankVal, rankLabel, cardName,
+    newBoard, normalize, trickWinner, tricksOf, nextSeat, propagate, propagateSum, analyze,
     checkPlay, checkHold, tapRange, fmtRange,
   };
 });

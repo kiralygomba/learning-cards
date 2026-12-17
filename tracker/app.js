@@ -37,6 +37,7 @@
     b.est.W = { S: null, H: [6, 13], D: null, C: null };
     b.est.N = { S: [3, 4], H: null, D: [3, 5], C: null };
     b.est.E = { S: null, H: [2, 3], D: null, C: null };
+    b.hcp = { N: [10, 12], E: [0, 6], S: null, W: [10, 16] };
     b.plays = ('W:HK N:H4 E:H2 S:H3 W:HA N:H8 E:H6 S:H7 W:HQ N:S3 E:HJ S:C6 ' +
       'N:S6 E:S2 S:SQ W:S7 S:SA W:D3 N:ST E:S5 S:SJ W:C3').split(' ').map(x => ({ s: x[0], c: x.slice(2) }));
     b.sel = E.nextSeat(b);
@@ -114,6 +115,23 @@
     commit(() => { B.est[seat][suit] = E.tapRange(B.est[seat][suit], v); });
   }
 
+  function setHcp(seat, r) {
+    const cur = B.hcp[seat];
+    commit(() => { B.hcp[seat] = cur && cur[0] === r[0] && cur[1] === r[1] ? null : r; });
+  }
+
+  function stepHcp(seat, i, d) {
+    const cur = B.hcp[seat];
+    if (!cur) return;
+    const r = cur.slice();
+    if (i === 1 && r[1] >= E.MAX_HCP && d < 0) r[1] = Math.max(r[0], 24);
+    else r[i] += d;
+    r[0] = Math.max(0, Math.min(r[0], r[1]));
+    r[1] = Math.min(E.MAX_HCP, Math.max(r[1], r[0]));
+    if (r[0] === cur[0] && r[1] === cur[1]) return;
+    commit(() => { B.hcp[seat] = r; });
+  }
+
   function balanced(seat) {
     commit(() => SUITS.forEach(s => {
       const r = B.est[seat][s];
@@ -140,24 +158,32 @@
     return { t: E.fmtRange([a, b], left), cls: '' };
   }
 
+  const fmtH = r => E.fmtRange(r, E.MAX_HCP);
+
+  function ptsHtml(s, an) {
+    const h = an.seat[s].hcp;
+    const parts = [`<span>kijátszott <b>${h.played}</b> p</span>`];
+    const known = s === B.me ? an.myComplete : (h.est || h.range[1] - h.range[0] <= 6);
+    if (known) parts.push(`<span>${s === B.me ? 'kézben' : 'még'} <b>${fmtH(h.rem)}</b> p</span>`);
+    return `<span class="pts">${parts.join('')}</span>`;
+  }
+
   function seatHtml(s, an) {
     const info = an.seat[s];
     const isMe = s === B.me;
     const lines = info.suits.map(x => {
-      const ranks = x.holding.map(c => `<span class="${isMe ? '' : 'prob'}">${E.rankLabel(c[1])}</span>`).join(' ');
+      const cards = x.cards.map(k => `<span class="${k.played ? 'gone' : k.sure ? '' : 'prob'}">${E.rankLabel(k.c[1])}</span>`).join(' ');
       let n = '';
-      if (isMe) {
-        if (!x.holding.length && !an.myComplete) { const r = rangeText(x, info.left); n = `<b class="n ${r.cls}">${r.t}</b>`; }
-        else if (!x.holding.length) n = '<b class="n void">—</b>';
-      } else {
+      if (isMe && an.myComplete) { if (!x.cards.some(k => !k.played)) n = '<b class="n void">—</b>'; }
+      else {
         const r = rangeText(x, info.left);
-        n = `<b class="n ${r.cls}" title="${x.void ? 'nem követett színt' : 'ennyi maradhatott'}">${r.t}</b>`;
+        n = `<b class="n ${r.cls}" title="${x.void ? 'nem követett színt' : 'ennyi lap maradhatott még ebből a színből'}">${r.t}</b>`;
       }
-      return `<span class="ln"><i class="sy s-${x.suit}">${SYM[x.suit]}</i><span class="cs">${ranks}</span>${n}</span>`;
+      return `<span class="ln"><i class="sy s-${x.suit}">${SYM[x.suit]}</i><span class="cs">${cards}</span>${n}</span>`;
     }).join('');
     const on = s === B.sel;
     return `<button type="button" class="seat ${pos(s)}${on ? ' on' : ''}${info.conflict ? ' bad' : ''}" data-seat="${s}" aria-pressed="${on}">
-      <span class="hd"><b>${who(s)}</b><small>${s}${info.conflict ? ' · ellentmondás' : ''}</small>${on ? `<em>${ui.mode === 'hold' ? 'jelölés' : 'hív'}</em>` : ''}</span>${lines}</button>`;
+      <span class="hd"><b>${who(s)}</b><small>${s}${info.conflict ? ' · ellentmondás' : ''}</small>${on ? `<em>${ui.mode === 'hold' ? 'jelölés' : 'hív'}</em>` : ''}</span>${ptsHtml(s, an)}${lines}</button>`;
   }
 
   function trickHtml(an) {
@@ -214,28 +240,50 @@
     }).join('')}</div></div>`).join('');
   }
 
+  const HCP_PRESETS = [[0, 5], [6, 9], [10, 12], [12, 14], [15, 17], [18, 19], [20, 21], [22, 37]];
+
+  function hcpRowHtml(s, an) {
+    const h = an.seat[s].hcp;
+    const r = h.est;
+    const presets = HCP_PRESETS.map(([a, b]) =>
+      `<button type="button" data-hp="${a},${b}" aria-pressed="${!!r && r[0] === a && r[1] === b}">${fmtH([a, b])}</button>`).join('');
+    const step = (i, label) => `<span class="st"><span>${label}</span>
+      <button type="button" data-hs="${i},-1" aria-label="${label} eggyel kevesebb"${r ? '' : ' disabled'}>−</button>
+      <b>${r ? (i === 1 && r[1] >= E.MAX_HCP ? '–' : r[i]) : '–'}</b>
+      <button type="button" data-hs="${i},1" aria-label="${label} eggyel több"${r ? '' : ' disabled'}>+</button></span>`;
+    const shown = an.playedBy[s].filter(c => E.hcpOf(c)).sort((a, b) => E.hcpOf(b) - E.hcpOf(a)).map(cardHtml).join(' ');
+    const bits = [`kijátszott: <b>${h.played}</b> p${shown ? ` (${shown})` : ''}`];
+    if (h.held) bits.push(`nála jelölve: <b>${h.held}</b> p`);
+    bits.push(`még a kezében: <b>${fmtH(h.rem)}</b> p`);
+    return `<div class="hrow"><div class="hh"><b>Pont (HCP)</b><span class="info">${bits.join(' · ')}</span></div>
+      <div class="presets" role="group" aria-label="${who(s)} pontsávja">${presets}</div>
+      <div class="steps">${step(0, 'legalább')}${step(1, 'legfeljebb')}</div>
+      ${h.conflict ? '<p class="bad">Ez a pontsáv ellentmond a kijátszott vagy jelölt lapoknak, ezért most nem számít.</p>' : ''}</div>`;
+  }
+
   function renderDist(an) {
     const list = others();
     if (!list.includes(ui.dist)) ui.dist = list.includes(B.sel) ? B.sel : list[0];
     const s = ui.dist;
     const info = an.seat[s];
     $('distTabs').innerHTML = list.map(x => `<button type="button" data-dist="${x}" aria-pressed="${x === s}">${who(x)}</button>`).join('');
-    $('distSub').innerHTML = `<b>${who(s)} (${s})</b> eredeti lapjai színenként. Koppints egy számra; egy másodikkal tartomány lesz (pl. 5, aztán 7+ = „5+”).`;
-    $('distRows').innerHTML = info.suits.map(x => {
+    $('distSub').innerHTML = `<b>${who(s)} (${s})</b> a licit alapján. Hosszak: koppints egy számra; egy másodikkal tartomány lesz (pl. 5, aztán 7+ = „5+”).`;
+    $('distRows').innerHTML = hcpRowHtml(s, an) + info.suits.map(x => {
       const r = x.est;
       const chips = [0, 1, 2, 3, 4, 5, 6, 7].map(v => {
         const on = r && (v >= 7 ? r[1] >= 7 : v >= r[0] && v <= r[1]);
         return `<button type="button" data-chip="${x.suit}" data-v="${v}" aria-pressed="${!!on}">${v === 7 ? '7+' : v}</button>`;
       }).join('');
       const rem = rangeText(x, info.left);
-      const bits = [`hívott: <b>${x.played}</b>`];
+      const out = x.cards.filter(k => k.played).map(k => E.rankLabel(k.c[1])).join(' ');
+      const bits = [`kijátszotta: <b class="s-${x.suit}">${out || '–'}</b>`];
       if (x.void) bits.push('<span class="warn">nem követett</span>');
       if (x.holding.length) bits.push(`nála: ${x.holding.map(cardHtml).join(' ')}`);
       bits.push(`maradt: <b>${rem.t === '—' ? '0' : rem.t}</b>`);
       return `<div class="srow"><span class="sy s-${x.suit}" aria-hidden="true">${SYM[x.suit]}</span>
         <div class="chips" role="group" aria-label="${who(s)} – ${SYM[x.suit]} hossza">${chips}</div>
         <div class="info">${bits.join(' · ')}</div></div>`;
-    }).join('') + (info.conflict ? `<p class="bad">Ez a becslés ellentmond a kihívott lapoknak – a „maradt” értékek most nem veszik figyelembe.</p>` : '');
+    }).join('') + (info.lenConflict ? `<p class="bad">Ez az eloszlás ellentmond a kihívott lapoknak, ezért a „maradt” értékek most nem veszik figyelembe.</p>` : '');
   }
 
   function renderLog(an) {
@@ -273,10 +321,12 @@
     if (el.dataset.trump) return setTrump(el.dataset.trump);
     if (el.dataset.dist) { ui.dist = el.dataset.dist; return render(); }
     if (el.dataset.chip) return tapChip(ui.dist, el.dataset.chip, +el.dataset.v);
+    if (el.dataset.hp) return setHcp(ui.dist, el.dataset.hp.split(',').map(Number));
+    if (el.dataset.hs) return stepHcp(ui.dist, ...el.dataset.hs.split(',').map(Number));
     if (el.id === 'undo') return undo();
     if (el.id === 'new') return newBoard();
     if (el.id === 'balanced') return balanced(ui.dist);
-    if (el.id === 'clearEst') return commit(() => { SUITS.forEach(s => { B.est[ui.dist][s] = null; }); });
+    if (el.id === 'clearEst') return commit(() => { SUITS.forEach(s => { B.est[ui.dist][s] = null; }); B.hcp[ui.dist] = null; });
   });
 
   $('me').addEventListener('change', e => {

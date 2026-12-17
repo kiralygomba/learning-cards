@@ -111,4 +111,56 @@ test('normalize: hibás adat kiszűrése', () => {
   assert.equal(b.est.W.S, null);
 });
 
+test('ülésenkénti lapok: a kihívott lap az ülésnél marad, áthúzva', () => {
+  const b = board();
+  b.held.W = ['CQ'];
+  const an = E.analyze(b);
+  const wH = an.seat.W.suits[1].cards;
+  assert.deepEqual(wH.map(x => x.c), ['HA', 'HK', 'HQ']);
+  assert.ok(wH.every(x => x.played));
+  assert.deepEqual(an.seat.W.suits[3].cards, [{ c: 'CQ', played: false, sure: false }]);
+  const sS = an.seat.S.suits[0].cards;
+  assert.deepEqual(sS.map(x => x.c + (x.played ? '-' : '')), ['SA-', 'SQ-', 'SJ', 'S9', 'S4']);
+});
+
+test('pontok: kihívott figurák, 40-es összeg, becslés', () => {
+  const b = board();
+  let an = E.analyze(b);
+  // W hívott ♥AKQ = 9 pontot
+  assert.equal(an.seat.W.hcp.played, 9);
+  assert.equal(an.seat.W.hcp.range[0], 9);
+  // én 16 pont vagyok; a 40-ből 24 van a többieknél
+  assert.deepEqual(an.seat.S.hcp.range, [16, 16]);
+  b.hcp.W = [10, 16];
+  b.hcp.N = [6, 9];
+  an = E.analyze(b);
+  assert.deepEqual(an.seat.W.hcp.rem, [1, 7]);
+  assert.deepEqual(an.hConflicts, []);
+  // E: 40 - 16 - (W max 16) - (N max 9) = legalább -1 → 0; legfeljebb 40-16-10-6 = 8
+  assert.equal(an.seat.E.hcp.range[1], 8);
+  b.hcp.W = [0, 5];          // ellentmond: már 9 pontot hívott
+  an = E.analyze(b);
+  assert.deepEqual(an.hConflicts, ['W']);
+});
+
+test('pontok: ha a minimum csak egy figurával jön ki, az nála van', () => {
+  // Én 31 pontot tartok; kint csak ♦A ♣A ♣J (9 pont). W legalább 9-et mutatott a licittel,
+  // így mindhárom figurának nála kell lennie, pedig N és E pontjairól nem mondtunk semmit.
+  const b = E.newBoard('S');
+  b.held.S = 'SA SK SQ SJ HA HK HQ HJ DK DQ DJ CK CQ'.split(' ');
+  b.hcp.W = [9, 12];
+  const an = E.analyze(b);
+  assert.equal(an.loc.get('DA'), 'W');
+  assert.equal(an.loc.get('CA'), 'W');
+  assert.equal(an.loc.get('CJ'), 'W');
+  assert.equal(an.loc.get('C2'), null);
+});
+
+test('normalize: hibás pontsáv kiszűrése', () => {
+  const b = E.normalize({ hcp: { W: [12, 14], N: [20, 10], E: [0, 99] } });
+  assert.deepEqual(b.hcp.W, [12, 14]);
+  assert.equal(b.hcp.N, null);
+  assert.equal(b.hcp.E, null);
+});
+
 console.log(`\n${n} teszt rendben.`);
