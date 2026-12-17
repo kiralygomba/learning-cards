@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bridzs kártyakövető</title>
+<meta name="claude:search" content="Bridzs kártyakövető egy leosztáshoz: egy zöld kártyaasztalon a négy ülés, alatta az 52 lapos pakli. Megadod a bal, a szemben és a jobb oldali játékos valószínű eloszlását, majd kattintással rögzíted, ki melyik lapot hívta ki, vagy kinél van valószínűleg egy lap. Az oldal mutatja, kinél színenként hány lap maradhatott, és felismeri, ha valaki nem követett színt.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tracker.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <h1>Kártyakövető</h1>
+    <p>Ki mit hívott, és kinek mi maradhatott a kezében.</p>
+  </div>
+  <div class="tools">
+    <label class="me">Én ülök: <select id="me" aria-label="Az én ülésem">
+      <option value="N">N</option><option value="E">E</option><option value="S">S</option><option value="W">W</option>
+    </select></label>
+    <button id="undo" type="button">Visszavonás</button>
+    <button id="new" type="button" class="primary">Új leosztás</button>
+  </div>
+</header>
+
+<p class="sample" id="sample" hidden>Ez egy minta leosztás. Az „Új leosztás” gombbal üresen kezdhetsz.</p>
+
+<main>
+  <section class="play" aria-label="Asztal és pakli">
+    <div class="table" id="table"></div>
+
+    <div class="bar">
+      <div class="seg" id="mode" role="group" aria-label="Mit rögzítesz">
+        <button type="button" data-mode="play">Hívta</button>
+        <button type="button" data-mode="hold">Nála van</button>
+      </div>
+      <div class="seg trump" id="trump" role="group" aria-label="Adu">
+        <span>Adu</span>
+        <button type="button" data-trump="S" class="s-S" aria-label="Adu: pikk">♠</button>
+        <button type="button" data-trump="H" class="s-H" aria-label="Adu: kőr">♥</button>
+        <button type="button" data-trump="D" class="s-D" aria-label="Adu: káró">♦</button>
+        <button type="button" data-trump="C" class="s-C" aria-label="Adu: treff">♣</button>
+        <button type="button" data-trump="N" aria-label="Szan">NT</button>
+      </div>
+    </div>
+
+    <p class="hint" id="hint"></p>
+    <div class="alerts" id="alerts"></div>
+    <div class="deck" id="deck"></div>
+    <p class="keys">Billentyűzettel: szín (s h d c) + érték (a k q j t 9 … 2), pl. <kbd>s</kbd><kbd>k</kbd> = ♠K. Visszavonás: <kbd>Backspace</kbd>.</p>
+  </section>
+
+  <aside>
+    <section class="panel" id="dist" aria-label="Valószínű eloszlás">
+      <div class="ph">
+        <h2>Valószínű eloszlás</h2>
+        <div class="seg tabs" id="distTabs" role="group" aria-label="Kinek az eloszlása"></div>
+      </div>
+      <p class="sub" id="distSub"></p>
+      <div id="distRows"></div>
+      <div class="quick">
+        <button type="button" id="balanced">Kiegyensúlyozott</button>
+        <button type="button" id="clearEst">Törlés</button>
+      </div>
+    </section>
+
+    <section class="panel" id="log" aria-label="Hívások">
+      <div class="ph"><h2>Hívások</h2><span id="logCount"></span></div>
+      <ol id="logList"></ol>
+    </section>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
